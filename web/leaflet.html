@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Leaflet</title>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="config.js"></script>
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<style>
+  html, body, #map { height: 100%; margin: 0; padding: 0; }
+  #status {
+    position: absolute; top: 8px; left: 48px; z-index: 1000;
+    background: #fff; padding: 4px 8px; font: 13px sans-serif;
+    border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,.3);
+  }
+</style>
+</head>
+<body>
+<div id="status">connecting…</div>
+<div id="map"></div>
+<script>
+  const cfg = window.MAP_CONFIG;
+  const map = L.map('map').setView([cfg.center.lat, cfg.center.lng], cfg.zoom);
+  L.tileLayer(cfg.tileUrlTemplate, {
+    maxZoom: 19,
+    attribution: cfg.attribution
+  }).addTo(map);
+
+  const markers = {};
+  let bridge = null;
+
+  new QWebChannel(qt.webChannelTransport, function (channel) {
+    bridge = channel.objects.bridge;
+    document.getElementById('status').textContent = 'connected (leaflet)';
+
+    bridge.pointAdded.connect(function (id, lat, lng, label) {
+      addMarker(id, lat, lng, label);
+    });
+    bridge.pointRemoved.connect(function (id) {
+      if (markers[id]) { map.removeLayer(markers[id]); delete markers[id]; }
+    });
+  });
+
+  function addMarker(id, lat, lng, label) {
+    if (markers[id]) map.removeLayer(markers[id]);
+    markers[id] = L.marker([lat, lng]).addTo(map).bindPopup(label || id);
+  }
+
+  map.on('click', function (e) {
+    if (bridge) bridge.mapClicked('leaflet', e.latlng.lat, e.latlng.lng);
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>deck.gl</title>
+<script src="vendor/deckgl/dist.min.js"></script>
+<script src="config.js"></script>
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<style>
+  html, body, #deck-canvas { height: 100%; margin: 0; padding: 0; background: #111; }
+  #status {
+    position: absolute; top: 8px; left: 8px; z-index: 10;
+    background: #fff; padding: 4px 8px; font: 13px sans-serif; border-radius: 4px;
+  }
+  #attribution {
+    position: absolute; bottom: 4px; right: 8px; z-index: 10;
+    background: rgba(255,255,255,.8); padding: 2px 6px; font: 11px sans-serif; border-radius: 3px;
+  }
+</style>
+</head>
+<body>
+<div id="status">connecting…</div>
+<div id="attribution"></div>
+<div id="deck-canvas"></div>
+<script>
+  const cfg = window.MAP_CONFIG;
+  document.getElementById('attribution').innerHTML = cfg.attribution;
+
+  const pointsById = {};
+  let bridge = null;
+
+  // deck.gl has no basemap of its own — render your XYZ raster tiles as a
+  // TileLayer/BitmapLayer pair underneath the data layer.
+  const basemapLayer = new deck.TileLayer({
+    id: 'basemap',
+    data: cfg.tileUrlTemplate,
+    minZoom: 0,
+    maxZoom: 19,
+    tileSize: 256,
+    renderSubLayers: (props) => {
+      const { boundingBox } = props.tile;
+      return new deck.BitmapLayer(props, {
+        data: null,
+        image: props.data,
+        bounds: [boundingBox[0][0], boundingBox[0][1], boundingBox[1][0], boundingBox[1][1]]
+      });
+    }
+  });
+
+  const deckgl = new deck.DeckGL({
+    container: 'deck-canvas',
+    mapStyle: null,
+    initialViewState: { longitude: cfg.center.lng, latitude: cfg.center.lat, zoom: cfg.zoom, pitch: 0 },
+    controller: true,
+    layers: [basemapLayer],
+    getTooltip: ({ object }) => object && (object.label || object.id),
+    onClick: (info) => {
+      if (bridge && info.coordinate) {
+        bridge.mapClicked('deck', info.coordinate[1], info.coordinate[0]);
+      }
+    }
+  });
+
+  function render() {
+    const data = Object.values(pointsById);
+    deckgl.setProps({
+      layers: [
+        basemapLayer,
+        new deck.ScatterplotLayer({
+          id: 'points',
+          data,
+          getPosition: (d) => [d.lng, d.lat],
+          getFillColor: [255, 80, 0],
+          getRadius: 120,
+          pickable: true
+        })
+      ]
+    });
+  }
+
+  new QWebChannel(qt.webChannelTransport, function (channel) {
+    bridge = channel.objects.bridge;
+    document.getElementById('status').textContent = 'connected (deck.gl)';
+
+    bridge.pointAdded.connect(function (id, lat, lng, label) {
+      pointsById[id] = { id, lat, lng, label };
+      render();
+    });
+    bridge.pointRemoved.connect(function (id) {
+      delete pointsById[id];
+      render();
+    });
+  });
+</script>
+</body>
+</html>
